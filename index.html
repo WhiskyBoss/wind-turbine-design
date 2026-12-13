@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>風力機設計 Wind Turbine Design｜貝茲極限・Cp 曲線・功率曲線・年發電量</title>
+<style>
+:root{--bg:#0b1220;--panel:#121c30;--panel2:#1a2742;--ink:#e8eefb;--mut:#9db0d0;--acc:#4cc3ff;--acc2:#ffd166;--good:#5fd68a;--bad:#ff7a8a;--line:#27395e}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 330px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#0e1729}
+.chart{aspect-ratio:16/8.2;margin-top:8px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 13px;font-size:14.5px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}
+button[aria-pressed="true"]{background:var(--acc);color:#06263d;border-color:var(--acc);font-weight:700}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut);font-weight:400}
+#status{font-size:15px;min-height:24px;color:var(--good);font-weight:600}
+.note{font-size:13.5px;color:var(--mut)}
+h2{font-size:17px;margin:4px 0 8px}
+h2 .en{color:var(--mut);font-size:13px;font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 34px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>🌀 風力機設計</h1>
+<p class="sub">從貝茲極限（16/27 ≈ 59.3%）出發：調整轉子直徑、額定功率與風況，即時算出 Cp–λ 曲線、功率曲線、槳距角排程、Weibull 年發電量與葉片弦長／扭角分布。</p>
+</header>
+<main>
+<div>
+<section class="card">
+<h2>功率係數 Cp – 葉尖速比 λ <span class="en">power coefficient vs tip-speed ratio</span></h2>
+<canvas id="cvCp" class="chart" width="880" height="450"></canvas>
+<div class="legend">
+<span><i style="background:#ff7a8a"></i>貝茲極限 16/27</span>
+<span><i style="background:#4cc3ff"></i>β=0°</span>
+<span><i style="background:#5fd68a"></i>β=5°</span>
+<span><i style="background:#ffd166"></i>β=10°</span>
+<span><i style="background:#c792ea"></i>β=15°</span>
+<span>● 目前 β 的最佳工作點</span>
+</div>
+<p class="note">Cp(λ,β) 採 Heier 經驗公式（三葉片水平軸風力機的常用近似）：Cp 最大約 0.48，遠低於貝茲極限——葉尖損失、阻力與尾流旋轉都會吃掉效率。槳距角 β 增大（順槳卸載）會把整條曲線壓低，這正是額定風速以上限制功率的手段。</p>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>功率曲線與風速分布 <span class="en">power curve + Weibull PDF</span></h2>
+<canvas id="cvPower" class="chart" width="880" height="450"></canvas>
+<div class="legend">
+<span><i style="background:#4cc3ff"></i>電功率 P(v)</span>
+<span><i style="background:#ffd166"></i>Weibull 機率密度 f(v)（右軸）</span>
+<span><i style="background:#9db0d0"></i>切入／額定／切出風速</span>
+</div>
+<p class="note">低於額定風速時變速運轉、維持最佳葉尖速比 λ<sub>opt</sub>，功率隨 v³ 成長；高於額定風速後轉速封頂、槳距角逐漸增大把功率壓在額定值；超過切出風速停機保護。年發電量 AEP = 8760 × ∫ P(v)·f(v) dv（數值積分）。</p>
+<div class="stats">
+<div class="stat"><div class="k">年發電量 AEP</div><div class="v" id="stAep">–</div></div>
+<div class="stat"><div class="k">容量因數 Capacity factor</div><div class="v" id="stCf">–</div></div>
+<div class="stat"><div class="k">額定風速 Rated wind speed</div><div class="v" id="stRatedV">–</div></div>
+<div class="stat"><div class="k">比功率 Specific power</div><div class="v" id="stSp">–</div></div>
+<div class="stat"><div class="k">Cp 最大值（β=0）</div><div class="v" id="stCpMax">–</div></div>
+<div class="stat"><div class="k">最佳葉尖速比 λ<sub>opt</sub></div><div class="v" id="stLambda">–</div></div>
+<div class="stat"><div class="k">額定轉速 Rotor speed</div><div class="v" id="stRpm">–</div></div>
+<div class="stat"><div class="k">葉尖速度 Tip speed</div><div class="v" id="stTip">–</div></div>
+<div class="stat"><div class="k">平均功率 Mean power</div><div class="v" id="stMeanP">–</div></div>
+<div class="stat"><div class="k">等效滿載時數</div><div class="v" id="stFlh">–</div></div>
+</div>
+<p id="status"></p>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>葉片弦長與扭角分布 <span class="en">indicative blade chord / twist (Betz-optimal BEM)</span></h2>
+<canvas id="cvBlade" class="chart" width="880" height="450"></canvas>
+<div class="legend">
+<span><i style="background:#4cc3ff"></i>弦長 c(r)（左軸，m）</span>
+<span><i style="background:#ffd166"></i>扭角 θ(r)（右軸，°）</span>
+</div>
+<p class="note">以貝茲最佳誘導因子 a=1/3 的葉素動量（BEM）簡化式估算：入流角 φ(r)=atan(2/(3λ<sub>r</sub>))，弦長 c=4πr·sin²φ/(B·C<sub>l</sub>·cosφ)，扭角 θ=φ−α<sub>opt</sub>（α<sub>opt</sub>=6°、C<sub>l</sub>=1.0、B=3 葉片）。葉根段扭角大、弦長受結構限制而封頂——這只是量級正確的示意分布，不是可製造的葉片設計。</p>
+<table id="bladeTable">
+<thead><tr><th>r/R</th><th>半徑 r (m)</th><th>λ<sub>r</sub></th><th>入流角 φ (°)</th><th>弦長 c (m)</th><th>扭角 θ (°)</th></tr></thead>
+<tbody></tbody>
+</table>
+</section>
+</div>
+
+<aside class="card">
+<h2>機型預設</h2>
+<div class="row" id="presetRow">
+<button data-preset="small">小型 10 kW</button>
+<button data-preset="onshore">陸域 3 MW</button>
+<button data-preset="lowwind">低風速 4.5 MW</button>
+<button data-preset="offshore">離岸 15 MW</button>
+</div>
+
+<h2 style="margin-top:16px">轉子與額定功率</h2>
+<label class="ctl">轉子直徑 D <b id="vD"></b></label>
+<input type="range" id="rngD" min="5" max="240" step="1" value="127">
+<label class="ctl">額定功率 P<sub>rated</sub> <b id="vPrated"></b></label>
+<input type="range" id="rngPrated" min="0.01" max="15" step="0.01" value="3">
+<label class="ctl">切入風速 <b id="vCutin"></b></label>
+<input type="range" id="rngCutin" min="1.5" max="5" step="0.1" value="3">
+<label class="ctl">切出風速 <b id="vCutout"></b></label>
+<input type="range" id="rngCutout" min="18" max="35" step="0.5" value="25">
+<label class="ctl">傳動＋發電機效率 η <b id="vEta"></b></label>
+<input type="range" id="rngEta" min="0.8" max="0.98" step="0.01" value="0.92">
+<label class="ctl">空氣密度 ρ <b id="vRho"></b></label>
+<input type="range" id="rngRho" min="0.9" max="1.3" step="0.005" value="1.225">
+
+<h2 style="margin-top:16px">風況（Weibull 分布）</h2>
+<label class="ctl">平均風速 <b id="vMeanWind"></b></label>
+<input type="range" id="rngMeanWind" min="3" max="13" step="0.1" value="7.5">
+<label class="ctl">形狀參數 k <b id="vK"></b></label>
+<input type="range" id="rngK" min="1.2" max="3.5" step="0.05" value="2">
+<p class="note">尺度參數 c 由平均風速反推：平均 = c·Γ(1+1/k)。k=2 即 Rayleigh 分布，是陸域風場的常見近似；k 越大風速越集中。</p>
+
+<h2 style="margin-top:16px">Cp 曲線槳距角</h2>
+<label class="ctl">槳距角 β（僅影響左上圖標記點） <b id="vBeta"></b></label>
+<input type="range" id="rngBeta" min="0" max="25" step="0.5" value="0">
+
+<h2 style="margin-top:16px">尺寸估算 Sizing</h2>
+<p class="note" id="sizingNote"></p>
+</aside>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為教育用途的簡化模擬，<strong>不可用於真實風力機設計、選址或投資評估</strong>。簡化包括：Cp(λ,β) 為 Heier 經驗公式而非特定機型的實測曲線；功率曲線假設理想變速控制與瞬時槳距調節，未計入紊流、尾流、可用率、電氣損失、結冰與降載；AEP 以單一 Weibull 分布與數值積分估算，未做風速的高度外推與地形修正；葉片弦長／扭角為貝茲最佳 BEM 的示意分布，未考慮結構、噪音與製造限制。真實設計需依 IEC 61400 系列標準與場址量測資料。</p>
+</footer>
+<script>
+"use strict";
+/* ================= core model ================= */
+const BETZ = 16/27;
+const DEG = Math.PI/180;
+
+/* Heier empirical Cp(lambda, beta), beta in degrees. */
+function cp(lambda, beta){
+  if(!(lambda>0)) return 0;
+  beta = beta||0;
+  const invLi = 1/(lambda + 0.08*beta) - 0.035/(Math.pow(beta,3)+1);
+  if(invLi<=0) return 0;
+  const li = 1/invLi;
+  const c = 0.5176*(116/li - 0.4*beta - 5)*Math.exp(-21/li) + 0.0068*lambda;
+  return Math.min(BETZ, Math.max(0, c));
+}
+/* scan for Cp maximum at a given pitch */
+function cpMax(beta){
+  let best={cp:0,lambda:0};
+  for(let l=0.1;l<=20;l+=0.01){
+    const v=cp(l,beta||0);
+    if(v>best.cp) best={cp:v,lambda:l};
+  }
+  return best;
+}
+const CP_OPT = cpMax(0);            /* {cp:~0.48, lambda:~8.1} */
+const LAMBDA_OPT = CP_OPT.lambda;
+
+/* Lanczos gamma */
+function gamma(z){
+  const p=[0.99999999999980993,676.5203681218851,-1259.1392167224028,
+    771.32342877765313,-176.61502916214059,12.507343278686905,
+    -0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];
+  if(z<0.5) return Math.PI/(Math.sin(Math.PI*z)*gamma(1-z));
+  z-=1;
+  let x=p[0];
+  for(let i=1;i<p.length;i++) x+=p[i]/(z+i);
+  const t=z+7.5;
+  return Math.sqrt(2*Math.PI)*Math.pow(t,z+0.5)*Math.exp(-t)*x;
+}
+
+/* Weibull wind distribution */
+function weibullScale(meanWind,k){ return meanWind/gamma(1+1/k); }
+function weibullPdf(v,c,k){
+  if(v<0) return 0;
+  if(v===0) return k<1?Infinity:(k===1?1/c:0);
+  const x=v/c;
+  return (k/c)*Math.pow(x,k-1)*Math.exp(-Math.pow(x,k));
+}
+function weibullCdf(v,c,k){
+  if(v<=0) return 0;
+  return 1-Math.exp(-Math.pow(v/c,k));
+}
+function weibullMean(c,k){ return c*gamma(1+1/k); }
+
+/* params: {diameter(m), ratedPower(W), cutIn, cutOut, eta, rho,
+            meanWind, weibullK} */
+function rotorArea(p){ const R=p.diameter/2; return Math.PI*R*R; }
+function specificPower(p){ return p.ratedPower/rotorArea(p); } /* W/m^2 */
+function diameterForPower(ratedPowerW, specPowerWm2){
+  return 2*Math.sqrt(ratedPowerW/(Math.PI*specPowerWm2));
+}
+function ratedWindSpeed(p){
+  /* v where 1/2 rho A v^3 Cp_max eta = P_rated */
+  return Math.cbrt(2*p.ratedPower/(p.rho*rotorArea(p)*CP_OPT.cp*p.eta));
+}
+function aeroPower(v,p,lambda,beta){
+  return 0.5*p.rho*rotorArea(p)*Math.pow(v,3)*cp(lambda,beta)*p.eta;
+}
+/* rotor speed: variable speed at lambda_opt up to rated, then capped */
+function rotorOmega(v,p){
+  const R=p.diameter/2, vr=ratedWindSpeed(p);
+  return LAMBDA_OPT*Math.min(v,vr)/R; /* rad/s */
+}
+/* pitch angle needed to hold rated power at wind v (above rated).
+   Bisection on beta; returns 0 at/below rated. */
+function pitchForRated(v,p){
+  const vr=ratedWindSpeed(p);
+  if(v<=vr) return 0;
+  const lambda=rotorOmega(v,p)*(p.diameter/2)/v;
+  let lo=0, hi=45;
+  if(aeroPower(v,p,lambda,hi)>p.ratedPower) return hi;
+  for(let i=0;i<60;i++){
+    const mid=(lo+hi)/2;
+    if(aeroPower(v,p,lambda,mid)>p.ratedPower) lo=mid; else hi=mid;
+  }
+  return (lo+hi)/2;
+}
+/* electrical power curve, W */
+function powerAt(v,p){
+  if(v<p.cutIn||v>=p.cutOut) return 0;
+  const vr=ratedWindSpeed(p);
+  if(v>=vr) return p.ratedPower;
+  return Math.min(p.ratedPower, aeroPower(v,p,LAMBDA_OPT,0));
+}
+/* annual energy production: 8760 * E[P(v)], trapezoid 0..45 m/s */
+function aep(p){
+  const c=weibullScale(p.meanWind,p.weibullK), k=p.weibullK;
+  const dv=0.02; let s=0;
+  for(let v=0;v<=45;v+=dv){
+    const w=(v===0||v>=45)?0.5:1;
+    s+=w*powerAt(v,p)*weibullPdf(v,c,k);
+  }
+  const meanPower=s*dv;               /* W */
+  return {meanPower, aepWh:meanPower*8760,
+          capacityFactor:meanPower/p.ratedPower,
+          fullLoadHours:meanPower/p.ratedPower*8760, scaleC:c};
+}
+/* indicative blade geometry, Betz-optimal BEM */
+function bladeGeometry(p,opts){
+  opts=opts||{};
+  const B=opts.blades||3, Cl=opts.Cl||1.0, alphaOpt=opts.alphaOpt||6;
+  const R=p.diameter/2, out=[];
+  const chordCap=0.055*p.diameter;    /* structural cap near root */
+  for(let i=0;i<=20;i++){
+    const rr=0.05+0.95*i/20;          /* r/R from 0.05 to 1 */
+    const r=rr*R, lambdaR=LAMBDA_OPT*rr;
+    const phi=Math.atan(2/(3*lambdaR))/DEG;
+    let chord=4*Math.PI*r*Math.pow(Math.sin(phi*DEG),2)/(B*Cl*Math.cos(phi*DEG));
+    chord=Math.min(chord,chordCap);
+    out.push({rRatio:rr,r,lambdaR,phi,chord,twist:phi-alphaOpt});
+  }
+  return out;
+}
+/* ================= UI ================= */
+const PRESETS={
+  small:   {diameter:8,   ratedMW:0.01, cutIn:2.5, cutOut:25, meanWind:5.5},
+  onshore: {diameter:127, ratedMW:3,    cutIn:3,   cutOut:25, meanWind:7.5},
+  lowwind: {diameter:170, ratedMW:4.5,  cutIn:3,   cutOut:25, meanWind:6.5},
+  offshore:{diameter:236, ratedMW:15,   cutIn:3,   cutOut:28, meanWind:10}
+};
+const state={diameter:127,ratedMW:3,cutIn:3,cutOut:25,eta:0.92,rho:1.225,
+             meanWind:7.5,weibullK:2,beta:0,preset:"onshore"};
+function params(){
+  return {diameter:state.diameter,ratedPower:state.ratedMW*1e6,
+    cutIn:state.cutIn,cutOut:state.cutOut,eta:state.eta,rho:state.rho,
+    meanWind:state.meanWind,weibullK:state.weibullK};
+}
+const $=id=>document.getElementById(id);
+function ctxOf(id){
+  const cv=$(id); if(!cv||!cv.getContext) return null;
+  try{ return cv.getContext("2d"); }catch(e){ return null; }
+}
+function fmtPower(w){
+  if(w>=1e6) return (w/1e6).toFixed(2)+" MW";
+  if(w>=1e3) return (w/1e3).toFixed(1)+" kW";
+  return w.toFixed(0)+" W";
+}
+function fmtEnergy(wh){
+  if(wh>=1e9) return (wh/1e9).toFixed(2)+" GWh";
+  if(wh>=1e6) return (wh/1e6).toFixed(1)+" MWh";
+  return (wh/1e3).toFixed(0)+" kWh";
+}
+/* generic axes helper; returns plot box or null */
+function axes(ctx,W,H,xMax,yMax,xLabel,yLabel){
+  const L=58,R=14,T=14,B=42,pw=W-L-R,ph=H-T-B;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#27395e";ctx.fillStyle="#9db0d0";
+  ctx.font="13px system-ui,sans-serif";ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){
+    const y=T+ph*i/4;
+    ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();
+    ctx.textAlign="right";ctx.fillText((yMax*(1-i/4)).toFixed(yMax<2?2:0),L-6,y+4);
+    const x=L+pw*i/4;
+    ctx.textAlign="center";ctx.fillText((xMax*i/4).toFixed(xMax<=20?0:0),x,T+ph+18);
+  }
+  ctx.textAlign="center";ctx.fillText(xLabel,L+pw/2,H-6);
+  ctx.save();ctx.translate(15,T+ph/2);ctx.rotate(-Math.PI/2);
+  ctx.fillText(yLabel,0,0);ctx.restore();
+  return {L,R,T,B,pw,ph,
+    X:v=>L+pw*v/xMax, Y:v=>T+ph*(1-v/yMax)};
+}
+function line(ctx,pts,color,width,dash){
+  ctx.strokeStyle=color;ctx.lineWidth=width||2.5;
+  ctx.setLineDash(dash||[]);ctx.beginPath();
+  pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+  ctx.stroke();ctx.setLineDash([]);
+}
+function drawCp(){
+  const ctx=ctxOf("cvCp"); if(!ctx) return;
+  const cv=$("cvCp"),ax=axes(ctx,cv.width,cv.height,16,0.65,"葉尖速比 λ = ωR/v","Cp");
+  line(ctx,[[ax.X(0),ax.Y(BETZ)],[ax.X(16),ax.Y(BETZ)]],"#ff7a8a",2,[7,5]);
+  ctx.fillStyle="#ff7a8a";ctx.textAlign="left";
+  ctx.fillText("貝茲極限 16/27 = 0.593",ax.X(0.3),ax.Y(BETZ)-7);
+  const colors={0:"#4cc3ff",5:"#5fd68a",10:"#ffd166",15:"#c792ea"};
+  for(const b of [0,5,10,15]){
+    const pts=[];
+    for(let l=0.2;l<=16;l+=0.1) pts.push([ax.X(l),ax.Y(cp(l,b))]);
+    line(ctx,pts,colors[b],b===0?3:2);
+    ctx.fillStyle=colors[b];ctx.textAlign="left";
+    ctx.fillText("β="+b+"°",ax.X(13.4),ax.Y(cp(13.4,b))-6);
+  }
+  const m=cpMax(state.beta);
+  ctx.fillStyle="#ffffff";ctx.beginPath();
+  ctx.arc(ax.X(m.lambda),ax.Y(m.cp),6,0,2*Math.PI);ctx.fill();
+  ctx.strokeStyle="#0b1220";ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle="#e8eefb";ctx.textAlign="left";
+  ctx.fillText("β="+state.beta+"°: Cp,max="+m.cp.toFixed(3)+" @ λ="+m.lambda.toFixed(1),
+    ax.X(Math.min(m.lambda+0.4,10.5)),ax.Y(m.cp)-12);
+}
+function drawPower(p,res){
+  const ctx=ctxOf("cvPower"); if(!ctx) return;
+  const cv=$("cvPower"),xMax=32;
+  const ax=axes(ctx,cv.width,cv.height,xMax,1,"風速 v (m/s)","P / P_rated");
+  const c=res.scaleC,k=p.weibullK;
+  let fMax=0; for(let v=0;v<=xMax;v+=0.1) fMax=Math.max(fMax,weibullPdf(v,c,k));
+  const ptsF=[]; for(let v=0;v<=xMax;v+=0.1)
+    ptsF.push([ax.X(v),ax.Y(weibullPdf(v,c,k)/fMax*0.92)]);
+  line(ctx,ptsF,"#ffd166",2.5);
+  ctx.fillStyle="#ffd166";ctx.textAlign="right";
+  ctx.fillText("f(v) 峰值 "+fMax.toFixed(3)+" /(m/s)",ax.X(xMax)-4,ax.Y(0.97));
+  const ptsP=[]; for(let v=0;v<=xMax;v+=0.05)
+    ptsP.push([ax.X(v),ax.Y(powerAt(v,p)/p.ratedPower)]);
+  line(ctx,ptsP,"#4cc3ff",3);
+  const vr=ratedWindSpeed(p);
+  ctx.font="13px system-ui,sans-serif";
+  ctx.strokeStyle="#9db0d0";ctx.fillStyle="#9db0d0";ctx.lineWidth=1;
+  for(const [v,label] of [[p.cutIn,"切入 "+p.cutIn.toFixed(1)],
+                          [vr,"額定 "+vr.toFixed(1)],
+                          [p.cutOut,"切出 "+p.cutOut.toFixed(0)]]){
+    if(v>xMax) continue;
+    ctx.setLineDash([5,5]);ctx.beginPath();
+    ctx.moveTo(ax.X(v),ax.Y(0));ctx.lineTo(ax.X(v),ax.Y(1));ctx.stroke();
+    ctx.setLineDash([]);ctx.textAlign="center";
+    ctx.fillText(label,ax.X(v),ax.Y(1.0)+2>14?ax.Y(0.86):20);
+  }
+  /* pitch schedule annotation */
+  const vMid=Math.min(p.cutOut-1,vr+6);
+  if(vMid>vr){
+    ctx.fillStyle="#5fd68a";ctx.textAlign="left";
+    ctx.fillText("v="+vMid.toFixed(0)+" m/s 需 β≈"+pitchForRated(vMid,p).toFixed(1)+"° 卸載",
+      ax.X(Math.min(vr+1,20)),ax.Y(0.72));
+  }
+}
+function drawBlade(p,geo){
+  const ctx=ctxOf("cvBlade"); if(!ctx) return;
+  const cv=$("cvBlade");
+  const cMax=Math.max.apply(null,geo.map(g=>g.chord))*1.15;
+  const ax=axes(ctx,cv.width,cv.height,1,cMax,"r / R","弦長 c (m)");
+  line(ctx,geo.map(g=>[ax.X(g.rRatio),ax.Y(g.chord)]),"#4cc3ff",3);
+  const tMax=45;
+  line(ctx,geo.map(g=>[ax.X(g.rRatio),
+    ax.T+ax.ph*(1-Math.min(g.twist,tMax)/tMax)]),"#ffd166",2.5);
+  ctx.fillStyle="#ffd166";ctx.textAlign="right";
+  ctx.fillText("扭角 θ（右軸 0–"+tMax+"°）",ax.X(1)-4,ax.Y(cMax*0.97));
+  ctx.fillStyle="#4cc3ff";ctx.textAlign="left";
+  ctx.fillText("弦長 c",ax.X(0.06),ax.Y(cMax*0.97));
+}
+function render(){
+  const p=params(),res=aep(p),vr=ratedWindSpeed(p);
+  const omega=rotorOmega(vr,p),rpm=omega*60/(2*Math.PI);
+  const tip=omega*p.diameter/2;
+  $("vD").textContent=state.diameter+" m";
+  $("vPrated").textContent=state.ratedMW>=1?state.ratedMW.toFixed(2)+" MW"
+    :(state.ratedMW*1000).toFixed(0)+" kW";
+  $("vCutin").textContent=state.cutIn.toFixed(1)+" m/s";
+  $("vCutout").textContent=state.cutOut.toFixed(1)+" m/s";
+  $("vEta").textContent=state.eta.toFixed(2);
+  $("vRho").textContent=state.rho.toFixed(3)+" kg/m³";
+  $("vMeanWind").textContent=state.meanWind.toFixed(1)+" m/s";
+  $("vK").textContent=state.weibullK.toFixed(2);
+  $("vBeta").textContent=state.beta.toFixed(1)+"°";
+  $("stAep").innerHTML=fmtEnergy(res.aepWh)+' <span class="u">/ 年</span>';
+  $("stCf").textContent=(res.capacityFactor*100).toFixed(1)+" %";
+  $("stRatedV").innerHTML=vr.toFixed(1)+' <span class="u">m/s</span>';
+  $("stSp").innerHTML=specificPower(p).toFixed(0)+' <span class="u">W/m²</span>';
+  $("stCpMax").textContent=CP_OPT.cp.toFixed(3);
+  $("stLambda").textContent=LAMBDA_OPT.toFixed(1);
+  $("stRpm").innerHTML=rpm.toFixed(1)+' <span class="u">rpm</span>';
+  $("stTip").innerHTML=tip.toFixed(0)+' <span class="u">m/s</span>';
+  $("stMeanP").textContent=fmtPower(res.meanPower);
+  $("stFlh").innerHTML=res.fullLoadHours.toFixed(0)+' <span class="u">h/年</span>';
+  const warn=[];
+  if(vr<=p.cutIn) warn.push("額定風速低於切入風速：轉子相對額定功率過大（比功率過低）");
+  if(vr>=p.cutOut) warn.push("額定風速高於切出風速：永遠達不到額定功率（比功率過高）");
+  if(tip>90) warn.push("葉尖速度 >90 m/s，噪音與侵蝕通常不允許");
+  $("status").textContent=warn.length?"⚠️ "+warn.join("；")
+    :"✓ 設計點合理：Weibull c="+res.scaleC.toFixed(2)+" m/s，k="+p.weibullK.toFixed(2);
+  $("status").style.color=warn.length?"var(--bad)":"var(--good)";
+  const sp=specificPower(p);
+  $("sizingNote").textContent=
+    "掃掠面積 A=π(D/2)²="+rotorArea(p).toFixed(0)+" m²；比功率 "+sp.toFixed(0)+
+    " W/m²（陸域常見 200–350、離岸 300–400、低風速機型可低至 ~150）。"+
+    "若要以 300 W/m² 達成 "+fmtPower(p.ratedPower)+"，需 D≈"+
+    diameterForPower(p.ratedPower,300).toFixed(0)+" m。";
+  const geo=bladeGeometry(p);
+  const tbody=$("bladeTable").querySelector("tbody");
+  tbody.innerHTML=geo.filter((g,i)=>i%2===0).map(g=>
+    "<tr><td>"+g.rRatio.toFixed(2)+"</td><td>"+g.r.toFixed(1)+"</td><td>"+
+    g.lambdaR.toFixed(1)+"</td><td>"+g.phi.toFixed(1)+"</td><td>"+
+    g.chord.toFixed(2)+"</td><td>"+g.twist.toFixed(1)+"</td></tr>").join("");
+  drawCp();drawPower(p,res);drawBlade(p,geo);
+  document.querySelectorAll("#presetRow button").forEach(b=>
+    b.setAttribute("aria-pressed",b.dataset.preset===state.preset?"true":"false"));
+}
+function bind(id,key,parse){
+  $(id).addEventListener("input",e=>{
+    state[key]=parse?parse(e.target.value):parseFloat(e.target.value);
+    if(key!=="beta") state.preset="";
+    render();
+  });
+}
+bind("rngD","diameter");bind("rngPrated","ratedMW");bind("rngCutin","cutIn");
+bind("rngCutout","cutOut");bind("rngEta","eta");bind("rngRho","rho");
+bind("rngMeanWind","meanWind");bind("rngK","weibullK");bind("rngBeta","beta");
+function applyPreset(name){
+  const pr=PRESETS[name]; if(!pr) return;
+  Object.assign(state,pr);state.preset=name;
+  $("rngD").value=pr.diameter;$("rngPrated").value=pr.ratedMW;
+  $("rngCutin").value=pr.cutIn;$("rngCutout").value=pr.cutOut;
+  $("rngMeanWind").value=pr.meanWind;
+  render();
+}
+document.querySelectorAll("#presetRow button").forEach(b=>
+  b.addEventListener("click",()=>applyPreset(b.dataset.preset)));
+render();
+
+window.__app={BETZ,cp,cpMax,CP_OPT,LAMBDA_OPT,gamma,weibullScale,weibullPdf,
+  weibullCdf,weibullMean,rotorArea,specificPower,diameterForPower,
+  ratedWindSpeed,aeroPower,rotorOmega,pitchForRated,powerAt,aep,
+  bladeGeometry,PRESETS,state,params,applyPreset,render};
+</script>
+</body>
+</html>
