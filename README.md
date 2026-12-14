@@ -1,6 +1,6 @@
 # 風力機設計 Wind Turbine Design
 
-🔗 https://kavalan-whisky.github.io/wind-turbine-design/
+🔗 https://whiskyboss.github.io/wind-turbine-design/
 
 貝茲極限、Cp–λ 曲線、功率曲線、Weibull 年發電量與葉片弦長／扭角分布的互動設計工具。
 
